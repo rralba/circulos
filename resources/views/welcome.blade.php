@@ -72,7 +72,7 @@
                 padding: 0;
                 padding-top: 8px;
                 padding-bottom: 8px;
-                text-align: center; 
+                text-align: center;
                 height: 50px;
                 z-index: 1;
                 width: 100%;
@@ -106,7 +106,7 @@
                 <div class="top-left links">
                     <a href="{{ route('propuesta') }}">Propuesta</a>
                 </div>
-            </div>    
+            </div>
         @endif
         <div class="flex-center position-ref full-height">
             <div class="content">

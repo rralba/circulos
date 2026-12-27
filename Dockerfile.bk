@@ -1,0 +1,70 @@
+# Partimos de la imagen php en su versión 7.4
+FROM archlinux:latest
+
+# Copiamos los archivos package.json composer.json y composer-lock.json a /var/www/
+COPY composer*.json /var/www/
+
+# Nos movemos a /var/www/
+WORKDIR /var/www/
+
+# Actualizamos el sistema e instalamos dependencias
+RUN pacman -Syu --noconfirm && \
+    pacman -S --noconfirm \
+    base-devel \
+    libzip \
+    libpng \
+    libjpeg-turbo \
+    freetype2 \
+    oniguruma \
+    zip \
+    unzip \
+    jpegoptim \
+    optipng \
+    pngquant \
+    gifsicle \
+    vim \
+    git \
+    curl \
+    php \
+    php-gd \
+    composer && \
+    pacman -Scc --noconfirm
+
+# Configuramos las extensiones de PHP
+RUN sed -i \
+    -e 's/^;extension=pdo_mysql/extension=pdo_mysql/' \
+    -e 's/^;extension=exif/extension=exif/' \
+    -e 's/^;extension=zip/extension=zip/' \
+    -e 's/^;extension=gd/extension=gd/' \
+    /etc/php/php.ini
+
+# Verificamos las extensiones instaladas
+RUN php -m
+
+# Verificamos Composer
+RUN composer --version
+
+# Instalamos dependencias de Composer
+WORKDIR /var/www/html
+
+COPY composer.json composer.lock ./
+
+RUN composer install \
+    --no-ansi \
+    --no-dev \
+    --no-interaction \
+    --no-progress \
+    --optimize-autoloader \
+    --no-scripts
+
+
+# Copiamos todos los archivos de la carpeta actual de nuestra
+# computadora (los archivos de laravel) a /var/www/
+COPY . /var/www/
+
+# Exponemos el puerto 9000 a la network
+EXPOSE 9000
+
+# Corremos el comando php-fpm para ejecutar PHP
+CMD [""php-fpm""]
+
