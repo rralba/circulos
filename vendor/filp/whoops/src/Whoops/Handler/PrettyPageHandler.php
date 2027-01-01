@@ -17,16 +17,27 @@ use Whoops\Util\TemplateHelper;
 
 class PrettyPageHandler extends Handler
 {
+    const EDITOR_ANTIGRAVITY = "antigravity";
     const EDITOR_SUBLIME = "sublime";
     const EDITOR_TEXTMATE = "textmate";
+    const EDITOR_TRAE = "trae";
+    const EDITOR_FLEET = "fleet";
     const EDITOR_EMACS = "emacs";
+    const EDITOR_KIRO = "kiro";
     const EDITOR_MACVIM = "macvim";
+    const EDITOR_NEOVIM = "neovim";
     const EDITOR_PHPSTORM = "phpstorm";
     const EDITOR_IDEA = "idea";
     const EDITOR_VSCODE = "vscode";
+    const EDITOR_VSCODIUM = "vscodium";
     const EDITOR_ATOM = "atom";
     const EDITOR_ESPRESSO = "espresso";
     const EDITOR_XDEBUG = "xdebug";
+    const EDITOR_NETBEANS = "netbeans";
+    const EDITOR_CURSOR = "cursor";
+    const EDITOR_NOVA = "nova";
+    const EDITOR_WINDSURF = "windsurf";
+    const EDITOR_ZED = "zed";
 
     /**
      * Search paths to be scanned for resources.
@@ -106,20 +117,39 @@ class PrettyPageHandler extends Handler
     protected $editor;
 
     /**
+     * Server path prefixes mapped to local path prefixes, applied to file
+     * paths before building editor links.
+     *
+     * @var array<string, string>
+     */
+    protected $editorPathMappings = [];
+
+    /**
      * A list of known editor strings.
      *
      * @var array
      */
     protected $editors = [
+        "antigravity" => "antigravity://file/%file:%line",
         "sublime"  => "subl://open?url=file://%file&line=%line",
         "textmate" => "txmt://open?url=file://%file&line=%line",
+        "trae"     => "trae://file/%file:%line",
+        "fleet"    => "fleet://open?file=%file&line=%line",
         "emacs"    => "emacs://open?url=file://%file&line=%line",
+        "kiro"     => "kiro://file/%file:%line",
         "macvim"   => "mvim://open/?url=file://%file&line=%line",
+        "neovim"   => "nvim://open?url=file://%file&line=%line",
         "phpstorm" => "phpstorm://open?file=%file&line=%line",
         "idea"     => "idea://open?file=%file&line=%line",
         "vscode"   => "vscode://file/%file:%line",
+        "vscodium" => "vscodium://file/%file:%line",
         "atom"     => "atom://core/open/file?filename=%file&line=%line",
         "espresso" => "x-espresso://open?filepath=%file&lines=%line",
+        "netbeans" => "netbeans://open/?f=%file:%line",
+        "cursor"   => "cursor://file/%file:%line",
+        "nova"     => "nova://open?path=%file&line=%line",
+        "windsurf" => "windsurf://file/%file:%line",
+        "zed"      => "zed://file/%file:%line",
     ];
 
     /**
@@ -134,10 +164,10 @@ class PrettyPageHandler extends Handler
      */
     public function __construct()
     {
-        if (ini_get('xdebug.file_link_format') || extension_loaded('xdebug')) {
+        if (ini_get('xdebug.file_link_format') || get_cfg_var('xdebug.file_link_format')) {
             // Register editor using xdebug's file_link_format option.
             $this->editors['xdebug'] = function ($file, $line) {
-                return str_replace(['%f', '%l'], [$file, $line], ini_get('xdebug.file_link_format'));
+                return str_replace(['%f', '%l'], [$file, $line], ini_get('xdebug.file_link_format') ?: get_cfg_var('xdebug.file_link_format'));
             };
 
             // If xdebug is available, use it as default editor.
@@ -175,6 +205,8 @@ class PrettyPageHandler extends Handler
 
     /**
      * @return int|null
+     *
+     * @throws \Exception
      */
     public function handle()
     {
@@ -198,7 +230,8 @@ class PrettyPageHandler extends Handler
         $templateFile = $this->getResource("views/layout.html.php");
         $cssFile      = $this->getResource("css/whoops.base.css");
         $zeptoFile    = $this->getResource("js/zepto.min.js");
-        $prettifyFile = $this->getResource("js/prettify.min.js");
+        $prismJs = $this->getResource("js/prism.js");
+        $prismCss = $this->getResource("css/prism.css");
         $clipboard    = $this->getResource("js/clipboard.min.js");
         $jsFile       = $this->getResource("js/whoops.base.js");
 
@@ -221,7 +254,8 @@ class PrettyPageHandler extends Handler
             // @todo: Asset compiler
             "stylesheet" => file_get_contents($cssFile),
             "zepto"      => file_get_contents($zeptoFile),
-            "prettify"   => file_get_contents($prettifyFile),
+            "prismJs"   => file_get_contents($prismJs),
+            "prismCss"   => file_get_contents($prismCss),
             "clipboard"  => file_get_contents($clipboard),
             "javascript" => file_get_contents($jsFile),
 
@@ -281,6 +315,7 @@ class PrettyPageHandler extends Handler
         $vars["tables"] = array_merge($extraTables, $vars["tables"]);
 
         $plainTextHandler = new PlainTextHandler();
+        $plainTextHandler->setRun($this->getRun());
         $plainTextHandler->setException($this->getException());
         $plainTextHandler->setInspector($this->getInspector());
         $vars["preface"] = "<!--\n\n\n" .  $this->templateHelper->escape($plainTextHandler->generateResponse()) . "\n\n\n\n\n\n\n\n\n\n\n-->";
@@ -298,7 +333,7 @@ class PrettyPageHandler extends Handler
      */
     protected function getExceptionFrames()
     {
-        $frames = $this->getInspector()->getFrames();
+        $frames = $this->getInspector()->getFrames($this->getRun()->getFrameFilters());
 
         if ($this->getApplicationPaths()) {
             foreach ($frames as $frame) {
@@ -347,13 +382,13 @@ class PrettyPageHandler extends Handler
      * will be flattened with `print_r`.
      *
      * @param string $label
-     * @param array  $data
      *
-     * @return void
+     * @return static
      */
     public function addDataTable($label, array $data)
     {
         $this->extraTables[$label] = $data;
+        return $this;
     }
 
     /**
@@ -368,7 +403,7 @@ class PrettyPageHandler extends Handler
      *
      * @throws InvalidArgumentException If $callback is not callable
      *
-     * @return void
+     * @return static
      */
     public function addDataTableCallback($label, /* callable */ $callback)
     {
@@ -376,7 +411,7 @@ class PrettyPageHandler extends Handler
             throw new InvalidArgumentException('Expecting callback argument to be callable');
         }
 
-        $this->extraTables[$label] = function (\Whoops\Exception\Inspector $inspector = null) use ($callback) {
+        $this->extraTables[$label] = function (?\Whoops\Inspector\InspectorInterface $inspector = null) use ($callback) {
             try {
                 $result = call_user_func($callback, $inspector);
 
@@ -387,6 +422,8 @@ class PrettyPageHandler extends Handler
                 return [];
             }
         };
+
+        return $this;
     }
 
     /**
@@ -418,7 +455,7 @@ class PrettyPageHandler extends Handler
      *
      * @param bool|null $value
      *
-     * @return bool|null
+     * @return bool|static
      */
     public function handleUnconditionally($value = null)
     {
@@ -427,6 +464,7 @@ class PrettyPageHandler extends Handler
         }
 
         $this->handleUnconditionally = (bool) $value;
+        return $this;
     }
 
     /**
@@ -447,11 +485,12 @@ class PrettyPageHandler extends Handler
      * @param string          $identifier
      * @param string|callable $resolver
      *
-     * @return void
+     * @return static
      */
     public function addEditor($identifier, $resolver)
     {
         $this->editors[$identifier] = $resolver;
+        return $this;
     }
 
     /**
@@ -464,14 +503,22 @@ class PrettyPageHandler extends Handler
      *   $run->setEditor(function($file, $line) { return "file:///{$file}"; });
      * @example
      *   $run->setEditor('sublime');
+     * @example
+     *   $run->setEditor('vscode', ['pathMappings' => ['/var/www/app' => '/Users/me/code/app']]);
+     *
+     * Supported options (each call resets omitted options to their defaults):
+     *   - pathMappings: array<string, string> mapping server path prefixes to
+     *     local path prefixes. Editor links use the local path. Prefixes match
+     *     whole directories only; the longest matching prefix wins.
      *
      * @param string|callable $editor
+     * @param array           $options
      *
-     * @throws InvalidArgumentException If invalid argument identifier provided
+     * @throws InvalidArgumentException If invalid argument identifier or option provided
      *
-     * @return void
+     * @return static
      */
-    public function setEditor($editor)
+    public function setEditor($editor, array $options = [])
     {
         if (!is_callable($editor) && !isset($this->editors[$editor])) {
             throw new InvalidArgumentException(
@@ -480,7 +527,61 @@ class PrettyPageHandler extends Handler
             );
         }
 
+        $knownOptions = ['pathMappings'];
+        foreach (array_keys($options) as $key) {
+            if (!in_array($key, $knownOptions, true)) {
+                throw new InvalidArgumentException(
+                    "Unknown editor option: $key. Known options: " . implode(",", $knownOptions)
+                );
+            }
+        }
+
+        $pathMappings = isset($options['pathMappings']) ? $options['pathMappings'] : [];
+        if (!is_array($pathMappings)) {
+            throw new InvalidArgumentException("Editor option pathMappings must be an array of strings to strings.");
+        }
+        foreach ($pathMappings as $from => $to) {
+            if (!is_string($from) || !is_string($to)) {
+                throw new InvalidArgumentException("Editor option pathMappings must be an array of strings to strings.");
+            }
+        }
+
         $this->editor = $editor;
+        $this->editorPathMappings = $pathMappings;
+        return $this;
+    }
+
+    /**
+     * Map a server file path to a local one using the configured pathMappings.
+     *
+     * @param string $filePath
+     *
+     * @return string
+     */
+    protected function mapEditorPath($filePath)
+    {
+        $bestFrom = null;
+        $bestTo = null;
+        foreach ($this->editorPathMappings as $from => $to) {
+            $from = rtrim($from, '/\\');
+            $length = strlen($from);
+            if (strncmp($filePath, $from, $length) !== 0) {
+                continue;
+            }
+            if (strlen($filePath) > $length && $filePath[$length] !== '/' && $filePath[$length] !== '\\') {
+                continue;
+            }
+            if ($bestFrom === null || $length > strlen($bestFrom)) {
+                $bestFrom = $from;
+                $bestTo = rtrim($to, '/\\');
+            }
+        }
+
+        if ($bestFrom === null) {
+            return $filePath;
+        }
+
+        return $bestTo . substr($filePath, strlen($bestFrom));
     }
 
     /**
@@ -495,6 +596,7 @@ class PrettyPageHandler extends Handler
      */
     public function getEditorHref($filePath, $line)
     {
+        $filePath = $this->mapEditorPath($filePath);
         $editor = $this->getEditor($filePath, $line);
 
         if (empty($editor)) {
@@ -527,6 +629,7 @@ class PrettyPageHandler extends Handler
      */
     public function getEditorAjax($filePath, $line)
     {
+        $filePath = $this->mapEditorPath($filePath);
         $editor = $this->getEditor($filePath, $line);
 
         // Check that the ajax is a bool
@@ -591,11 +694,12 @@ class PrettyPageHandler extends Handler
      *
      * @param string $title
      *
-     * @return void
+     * @return static
      */
     public function setPageTitle($title)
     {
         $this->pageTitle = (string) $title;
+        return $this;
     }
 
     /**
@@ -615,7 +719,7 @@ class PrettyPageHandler extends Handler
      *
      * @throws InvalidArgumentException If $path is not a valid directory
      *
-     * @return void
+     * @return static
      */
     public function addResourcePath($path)
     {
@@ -626,6 +730,7 @@ class PrettyPageHandler extends Handler
         }
 
         array_unshift($this->searchPaths, $path);
+        return $this;
     }
 
     /**
@@ -633,11 +738,12 @@ class PrettyPageHandler extends Handler
      *
      * @param string|null $name
      *
-     * @return void
+     * @return static
      */
     public function addCustomCss($name)
     {
         $this->customCss = $name;
+        return $this;
     }
 
     /**
@@ -645,11 +751,12 @@ class PrettyPageHandler extends Handler
      *
      * @param string|null $name
      *
-     * @return void
+     * @return static
      */
     public function addCustomJs($name)
     {
         $this->customJs = $name;
+        return $this;
     }
 
     /**
@@ -718,11 +825,12 @@ class PrettyPageHandler extends Handler
      *
      * @param string $resourcesPath
      *
-     * @return void
+     * @return static
      */
     public function setResourcesPath($resourcesPath)
     {
         $this->addResourcePath($resourcesPath);
+        return $this;
     }
 
     /**
@@ -738,11 +846,9 @@ class PrettyPageHandler extends Handler
     /**
      * Set the application paths.
      *
-     * @param array $applicationPaths
-     *
      * @return void
      */
-    public function setApplicationPaths($applicationPaths)
+    public function setApplicationPaths(array $applicationPaths)
     {
         $this->applicationPaths = $applicationPaths;
     }
@@ -767,11 +873,12 @@ class PrettyPageHandler extends Handler
      * @param string $key             The key within the superglobal
      * @see hideSuperglobalKey
      *
-     * @return void
+     * @return static
      */
     public function blacklist($superGlobalName, $key)
     {
         $this->blacklist[$superGlobalName][] = $key;
+        return $this;
     }
 
     /**
@@ -779,7 +886,7 @@ class PrettyPageHandler extends Handler
      *
      * @param string $superGlobalName The name of the superglobal array, e.g. '_GET'
      * @param string $key             The key within the superglobal
-     * @return void
+     * @return static
      */
     public function hideSuperglobalKey($superGlobalName, $key)
     {
@@ -789,24 +896,25 @@ class PrettyPageHandler extends Handler
     /**
      * Checks all values within the given superGlobal array.
      *
-     * Blacklisted values will be replaced by a equal length string cointaining
-     * only '*' characters. We intentionally dont rely on $GLOBALS as it
-     * depends on the 'auto_globals_jit' php.ini setting.
+     * Blacklisted values will be replaced by a equal length string containing
+     * only '*' characters for string values.
+     * Non-string values will be replaced with a fixed asterisk count.
+     * We intentionally dont rely on $GLOBALS as it depends on the 'auto_globals_jit' php.ini setting.
      *
-     * @param array  $superGlobal     One of the superglobal arrays
+     * @param array|\ArrayAccess  $superGlobal     One of the superglobal arrays
      * @param string $superGlobalName The name of the superglobal array, e.g. '_GET'
      *
      * @return array $values without sensitive data
      */
-    private function masked(array $superGlobal, $superGlobalName)
+    private function masked($superGlobal, $superGlobalName)
     {
         $blacklisted = $this->blacklist[$superGlobalName];
 
         $values = $superGlobal;
 
         foreach ($blacklisted as $key) {
-            if (isset($superGlobal[$key]) && is_string($superGlobal[$key])) {
-                $values[$key] = str_repeat('*', strlen($superGlobal[$key]));
+            if (isset($superGlobal[$key])) {
+                $values[$key] = str_repeat('*', is_string($superGlobal[$key]) ? strlen($superGlobal[$key]) : 3);
             }
         }
 

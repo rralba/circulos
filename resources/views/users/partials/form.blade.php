@@ -9,8 +9,12 @@
         @foreach ($roles as $role)
          <li>
              <label>
-                    {{ Form::checkbox('roles[]', $role->id, null) }}
-                    {{ $role->name }}
+                    {{ Form::checkbox(
+   			 'roles[]',
+   			 $role->id,
+   			 isset($User) && $User->roles->contains('id', $role->id)
+		) }}
+                    {{ $role->label }}
                     <em>({{ $role->description ?: 'N/A' }})</em>
              </label>
          </li>   

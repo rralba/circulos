@@ -815,7 +815,7 @@ class ProyectController extends Controller
             ->where('integrants.pago', '=', '1')
             ->whereNotNull('reconocimientos.empleado')
             ->orderBy('proyecto', 'asc')
-            ->orderBy('pago', 'des')
+            ->orderBy('pago', 'desc')
             ->groupBy('id')
             ->get();
             //$jsonp = json_encode($pagof);
@@ -837,7 +837,7 @@ class ProyectController extends Controller
             ->whereNotNull('reconocimientos.empleado')
             ->where('integrants.pago', '=', '1')
             ->orderBy('proyecto', 'asc')
-            ->orderBy('pago', 'des')
+            ->orderBy('pago', 'desc')
             ->groupBy('id')
             ->get();
         return view('proyects.procesosprint', compact('jsonp','fol'));

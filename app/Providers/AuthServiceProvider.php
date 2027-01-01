@@ -7,24 +7,28 @@ use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvid
 
 class AuthServiceProvider extends ServiceProvider
 {
-    /**
-     * The policy mappings for the application.
-     *
-     * @var array
-     */
     protected $policies = [
         'App\Model' => 'App\Policies\ModelPolicy',
     ];
 
-    /**
-     * Register any authentication / authorization services.
-     *
-     * @return void
-     */
     public function boot()
     {
         $this->registerPolicies();
 
-        //
+        Gate::before(function ($user, $ability) {
+            // Un rol con all-access permite cualquier autorización.
+            if ($user->roles()->where('special', 'all-access')->exists()) {
+                return true;
+            }
+
+            // Un rol con no-access deniega las autorizaciones.
+            if ($user->roles()->where('special', 'no-access')->exists()) {
+                return false;
+            }
+
+            // Los demás usuarios siguen la autorización normal de Spatie.
+            return null;
+        });
     }
 }
+

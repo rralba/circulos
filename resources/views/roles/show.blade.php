@@ -9,8 +9,8 @@
                     Roles
                 </div>
                 <div class="card-body">     
-                    <p><strong>Nombre</strong> {{ $Role->name }}</p>
-                    <p><strong>Slug</strong> {{ $Role->slug }}</p>
+                    <p><strong>Nombre</strong> {{ $Role->label }}</p>
+		    <p><strong>Slug</strong> {{ $Role->name }}</p>
                     <p><strong>Descripcion</strong> {{ $Role->description }}</p>
                 </div>
             </div>

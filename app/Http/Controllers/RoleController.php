@@ -3,103 +3,117 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Caffeinated\Shinobi\Models\Role;
-use Caffeinated\Shinobi\Models\Permission;
-
+use Illuminate\Validation\Rule;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\Models\Permission;
 
 class RoleController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     *
-     * @return \Illuminate\Http\Response
-     */
     public function index()
     {
         $Roles = Role::paginate();
+
         return view('roles.index', compact('Roles'));
     }
-     /**
-     * Show the form for creating a new resource.
-     *
-     * @return \Illuminate\Http\Response
-     */
+
     public function create()
     {
-        $permissions = permission::get();
+        $permissions = Permission::orderBy('label')->get();
+
         return view('roles.create', compact('permissions'));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return \Illuminate\Http\Response
-     */
     public function store(Request $request)
     {
-        $Role = Role::create($request->all());
+        $data = $request->validate([
+            'name' => 'required|string|max:120',
+            'slug' => 'required|string|max:120|unique:roles,slug|unique:roles,name',
+            'description' => 'nullable|string',
+            'special' => 'nullable|in:all-access,no-access',
+            'permissions' => 'sometimes|array',
+            'permissions.*' => 'integer|exists:permissions,id',
+        ]);
 
-        //actualizar permisos
-        $Role->permissions()->sync($request->get('permissions'));
+        $role = new Role();
+        $role->name = $data['slug'];
+        $role->slug = $data['slug'];
+        $role->label = $data['name'];
+        $role->description = $data['description'] ?? null;
+        $role->special = $data['special'] ?? null;
+        $role->guard_name = 'web';
+        $role->save();
 
-        return redirect()->route('roles.edit', $Role->id)
-        ->with('info', 'rol guardado con exito');
+        $permissions = Permission::whereIn(
+            'id',
+            $data['permissions'] ?? []
+        )->get();
+
+        $role->syncPermissions($permissions);
+
+        return redirect()
+            ->route('roles.edit', $role->id)
+            ->with('info', 'Rol creado correctamente');
     }
 
-
-       /**
-     * Display the specified resource.
-     *
-     * @param  \App\Role  $Role
-     * @return \Illuminate\Http\Response
-     */
-    public function show(Role $Role)
+    public function show(Role $role)
     {
+        $Role = $role;
+
         return view('roles.show', compact('Role'));
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     *
-     * @param  \App\Role  $Role
-     * @return \Illuminate\Http\Response
-     */
-    public function edit(Role $Role)
+    public function edit(Role $role)
     {
-        $permissions = permission::get();
+        $Role = $role;
+        $permissions = Permission::orderBy('label')->get();
+
         return view('roles.edit', compact('Role', 'permissions'));
     }
 
-    /**
-     * Update the specified resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @param  \App\Role  $Role
-     * @return \Illuminate\Http\Response
-     */
-    public function update(Request $request, Role $Role)
+    public function update(Request $request, Role $role)
     {
-        //actualizar role
-        $Role->update($request->all());
+        $data = $request->validate([
+            'name' => 'required|string|max:120',
+            'slug' => [
+                'required',
+                'string',
+                'max:120',
+                Rule::unique('roles', 'slug')->ignore($role->id),
+                Rule::unique('roles', 'name')->ignore($role->id),
+            ],
+            'description' => 'nullable|string',
+            'special' => 'nullable|in:all-access,no-access',
+            'permissions' => 'sometimes|array',
+            'permissions.*' => 'integer|exists:permissions,id',
+        ]);
 
-        //actualizar roles
-        $Role->permissions()->sync($request->get('permissions'));
+        $role->name = $data['slug'];
+        $role->slug = $data['slug'];
+        $role->label = $data['name'];
+        $role->description = $data['description'] ?? null;
+        $role->special = $data['special'] ?? null;
+        $role->guard_name = 'web';
+        $role->save();
 
-        return redirect()->route('roles.edit', $Role->id)
-        ->with('info', 'role actualizado con exito');
+        $permissions = Permission::whereIn(
+            'id',
+            $data['permissions'] ?? []
+        )->get();
+
+        $role->syncPermissions($permissions);
+
+        return redirect()
+            ->route('roles.edit', $role->id)
+            ->with('info', 'Rol actualizado correctamente');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     *
-     * @param  \App\Role  $Role
-     * @return \Illuminate\Http\Response
-     */
-    public function destroy(Role $Role)
+    public function destroy(Role $role)
     {
-        $Role->delete();
-        return back()->with('info', 'Eliminado correctamente');
+        $role->delete();
+
+        return redirect()
+            ->route('roles.index')
+            ->with('info', 'Rol eliminado correctamente');
     }
 }
 

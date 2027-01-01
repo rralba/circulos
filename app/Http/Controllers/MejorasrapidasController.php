@@ -85,12 +85,12 @@ class MejorasrapidasController extends Controller
         $rcres = DB::table('mejoras')
             ->select('mejoras.rcr')
             ->whereNotNull('mejoras.rcr')
-            ->orderBY('mejoras.rcr','des')
+            ->orderBY('mejoras.rcr','desc')
             ->first();
         $gp = DB::table('mejoras')
             ->select('mejoras.gpagos')
             ->whereNotNull('mejoras.gpagos')
-            ->orderBY('mejoras.gpagos','des')
+            ->orderBY('mejoras.gpagos','desc')
             ->first();
         if (($gp)== null) {
             $gpgo = 1;

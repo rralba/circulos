@@ -3,73 +3,63 @@
 namespace App\Http\Controllers;
 
 use App\User;
-use Caffeinated\Shinobi\Models\Role;
 use Illuminate\Http\Request;
+use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     *
-     * @return \Illuminate\Http\Response
-     */
     public function index()
     {
         $Users = User::paginate();
-        return view('Users.index', compact('Users'));
+
+        return view('users.index', compact('Users'));
     }
 
-       /**
-     * Display the specified resource.
-     *
-     * @param  \App\User  $User
-     * @return \Illuminate\Http\Response
-     */
-    public function show(User $User)
+    public function show(User $user)
     {
-        return view('Users.show', compact('User'));
+        $User = $user;
+
+        return view('users.show', compact('User'));
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     *
-     * @param  \App\User  $User
-     * @return \Illuminate\Http\Response
-     */
-    public function edit(User $User)
+    public function edit(User $user)
     {
-        $roles = Role::get();
-        return view('Users.edit', compact('User', 'roles'));
+        $User = $user;
+        $roles = Role::orderBy('label')->get();
+
+        return view('users.edit', compact('User', 'roles'));
     }
 
-    /**
-     * Update the specified resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @param  \App\User  $User
-     * @return \Illuminate\Http\Response
-     */
-    public function update(Request $request, User $User)
+    public function update(Request $request, User $user)
     {
-        //actualizar usuarios
-        $User->update($request->all());
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'roles' => 'sometimes|array',
+            'roles.*' => 'integer|exists:roles,id',
+        ]);
 
-        //actualizar roles
-        $User->roles()->sync($request->get('roles'));
+        $user->name = $data['name'];
+        $user->save();
 
-        return redirect()->route('users.edit', $User->id)
-        ->with('info', 'Usuario actualizado con exito');
+        $roles = Role::whereIn(
+            'id',
+            $data['roles'] ?? []
+        )->get();
+
+        $user->syncRoles($roles);
+
+        return redirect()
+            ->route('users.edit', $user->id)
+            ->with('info', 'Usuario actualizado correctamente');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     *
-     * @param  \App\User  $User
-     * @return \Illuminate\Http\Response
-     */
-    public function destroy(User $User)
+    public function destroy(User $user)
     {
-        $User->delete();
-        return back()->with('info', 'Eliminado correctamente');
+        $user->delete();
+
+        return redirect()
+            ->route('users.index')
+            ->with('info', 'Usuario eliminado correctamente');
     }
 }
+

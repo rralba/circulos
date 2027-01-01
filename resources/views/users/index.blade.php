@@ -43,12 +43,12 @@
                                         @can('users.destroy')
                                         <td width="10px">
                                             {!! Form::open(['route' => ['users.destroy', $user->id],
-                                            'method' => 'delete']) !!} 
+                                            'method' => 'delete']) !!}
                                                 <button class="btn btn-sm btn-danger">
                                                     Eliminar
                                                 </button>
                                             {!! Form::close() !!}
-                                        </td>    
+                                        </td>
                                         @endcan
                                 </tr>
                             @endforeach

@@ -27,7 +27,7 @@
                             @foreach($Roles as $Role)
                                 <tr>
                                     <td>{{ $Role->id }}</td>
-                                    <td>{{ $Role->name }}</td>
+				    <td>{{ $Role->label }}</td>
                                         @can('roles.show')
                                         <td width="10px">
                                             <a  href="{{ route('roles.show', $Role->id) }}"

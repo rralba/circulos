@@ -88,6 +88,16 @@ class SystemFacade
     /**
      * @return bool
      */
+    public function isOutputBufferRemovable()
+    {
+        $status = ob_get_status();
+
+        return isset($status['flags']) && ($status['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE);
+    }
+
+    /**
+     * @return bool
+     */
     public function endOutputBuffering()
     {
         return ob_end_clean();
@@ -124,6 +134,13 @@ class SystemFacade
      */
     public function setHttpResponseCode($httpCode)
     {
+        if (!headers_sent()) {
+            // Ensure that no 'location' header is present as otherwise this
+            // will override the HTTP code being set here, and mask the
+            // expected error page.
+            header_remove('location');
+        }
+
         return http_response_code($httpCode);
     }
 

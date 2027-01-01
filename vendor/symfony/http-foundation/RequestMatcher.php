@@ -11,6 +11,8 @@
 
 namespace Symfony\Component\HttpFoundation;
 
+use Symfony\Component\HttpFoundation\Exception\BadRequestException;
+
 /**
  * RequestMatcher compares a pre-defined set of checks against a Request instance.
  *
@@ -58,7 +60,7 @@ class RequestMatcher implements RequestMatcherInterface
      * @param string|string[]|null $ips
      * @param string|string[]|null $schemes
      */
-    public function __construct(string $path = null, string $host = null, $methods = null, $ips = null, array $attributes = [], $schemes = null, int $port = null)
+    public function __construct(?string $path = null, ?string $host = null, $methods = null, $ips = null, array $attributes = [], $schemes = null, ?int $port = null)
     {
         $this->matchPath($path);
         $this->matchHost($host);
@@ -84,16 +86,14 @@ class RequestMatcher implements RequestMatcherInterface
 
     /**
      * Adds a check for the URL host name.
-     *
-     * @param string|null $regexp A Regexp
      */
-    public function matchHost($regexp)
+    public function matchHost(?string $regexp)
     {
         $this->host = $regexp;
     }
 
     /**
-     * Adds a check for the the URL port.
+     * Adds a check for the URL port.
      *
      * @param int|null $port The port number to connect to
      */
@@ -104,10 +104,8 @@ class RequestMatcher implements RequestMatcherInterface
 
     /**
      * Adds a check for the URL path info.
-     *
-     * @param string|null $regexp A Regexp
      */
-    public function matchPath($regexp)
+    public function matchPath(?string $regexp)
     {
         $this->path = $regexp;
     }
@@ -117,7 +115,7 @@ class RequestMatcher implements RequestMatcherInterface
      *
      * @param string $ip A specific IP address or a range specified using IP/netmask like 192.168.1.0/24
      */
-    public function matchIp($ip)
+    public function matchIp(string $ip)
     {
         $this->matchIps($ip);
     }
@@ -129,7 +127,11 @@ class RequestMatcher implements RequestMatcherInterface
      */
     public function matchIps($ips)
     {
-        $this->ips = null !== $ips ? (array) $ips : [];
+        $ips = null !== $ips ? (array) $ips : [];
+
+        $this->ips = array_reduce($ips, static function (array $ips, string $ip) {
+            return array_merge($ips, preg_split('/\s*,\s*/', $ip));
+        }, []);
     }
 
     /**
@@ -140,15 +142,17 @@ class RequestMatcher implements RequestMatcherInterface
     public function matchMethod($method)
     {
         $this->methods = null !== $method ? array_map('strtoupper', (array) $method) : [];
+
+        // HEAD requests are served by the GET handler, as the router does
+        if (\in_array('GET', $this->methods, true) && !\in_array('HEAD', $this->methods, true)) {
+            $this->methods[] = 'HEAD';
+        }
     }
 
     /**
      * Adds a check for request attribute.
-     *
-     * @param string $key    The request attribute name
-     * @param string $regexp A Regexp
      */
-    public function matchAttribute($key, $regexp)
+    public function matchAttribute(string $key, string $regexp)
     {
         $this->attributes[$key] = $regexp;
     }
@@ -167,29 +171,55 @@ class RequestMatcher implements RequestMatcherInterface
         }
 
         foreach ($this->attributes as $key => $pattern) {
-            if (!preg_match('{'.$pattern.'}', $request->attributes->get($key))) {
+            $requestAttribute = $request->attributes->get($key);
+            if (!\is_string($requestAttribute)) {
+                return false;
+            }
+            // "s" and "D" make "." and "$" read newlines the same way as the router
+            if (!$this->matchPattern('{'.$pattern.'}sD', $requestAttribute, $pattern, sprintf('the "%s" attribute', $key))) {
                 return false;
             }
         }
 
-        if (null !== $this->path && !preg_match('{'.$this->path.'}', rawurldecode($request->getPathInfo()))) {
+        if (null !== $this->path && !$this->matchPattern('{'.$this->path.'}sD', rawurldecode($request->getPathInfo()), $this->path, 'the path')) {
             return false;
         }
 
-        if (null !== $this->host && !preg_match('{'.$this->host.'}i', $request->getHost())) {
+        if (null !== $this->host && !$this->matchPattern('{'.$this->host.'}i', $request->getHost(), $this->host, 'the host')) {
             return false;
         }
 
-        if (null !== $this->port && 0 < $this->port && $request->getPort() !== $this->port) {
-            return false;
+        if (null !== $this->port && 0 < $this->port) {
+            // match the port the request was received on: Request::getPort() reads the Host header, whose port the client chooses
+            $port = $request->server->get('SERVER_PORT');
+
+            if (null === $port || $request->isFromTrustedProxy() && (Request::getTrustedHeaderSet() & Request::HEADER_X_FORWARDED_PORT) && $request->headers->has('X-Forwarded-Port')) {
+                $port = $request->getPort();
+            }
+
+            if ((int) $port !== $this->port) {
+                return false;
+            }
         }
 
-        if (IpUtils::checkIp($request->getClientIp(), $this->ips)) {
+        if (IpUtils::checkIp($request->getClientIp() ?? '', $this->ips)) {
             return true;
         }
 
         // Note to future implementors: add additional checks above the
         // foreach above or else your check might not be run!
         return 0 === \count($this->ips);
+    }
+
+    private function matchPattern(string $regexp, string $subject, string $pattern, string $part): bool
+    {
+        $match = preg_match($regexp, $subject);
+
+        // PCRE gives up on a subject that exhausts its limits, e.g. a long path: reading this as "no match" would skip the rule
+        if (false === $match && \in_array(preg_last_error(), [\PREG_BACKTRACK_LIMIT_ERROR, \PREG_RECURSION_LIMIT_ERROR, \PREG_JIT_STACKLIMIT_ERROR], true)) {
+            throw new BadRequestException(sprintf('Cannot match %s of the request against "%s": %s.', $part, $pattern, preg_last_error_msg()));
+        }
+
+        return (bool) $match;
     }
 }

@@ -176,8 +176,6 @@ return [
         App\Providers\RouteServiceProvider::class,
 
         Collective\Html\HtmlServiceProvider::class,
-        Caffeinated\Shinobi\ShinobiServiceProvider::class,
-        Sineld\BladeSet\BladeSetServiceProvider::class,
     ],
 
     /*

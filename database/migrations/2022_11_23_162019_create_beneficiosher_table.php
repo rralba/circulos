@@ -22,7 +22,9 @@ class CreateBeneficiosherTable extends Migration
             $table->decimal('num_pago',2,0)->nullable();
             $table->date('mes_pago')->nullable();
             $table->timestamps();
-            $table->foreign('proyect_id')->references('id')->on('proyectsher');
+            $table->foreign('proyect_id', 'beneficiosher_proyect_id_fk')
+      		->references('id')
+      		->on('proyectsher');
         });
     }
 

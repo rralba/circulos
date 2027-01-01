@@ -19,14 +19,17 @@ namespace Symfony\Component\Routing;
  */
 class RouteCompiler implements RouteCompilerInterface
 {
-    const REGEX_DELIMITER = '#';
+    /**
+     * @deprecated since Symfony 5.1, to be removed in 6.0
+     */
+    public const REGEX_DELIMITER = '#';
 
     /**
      * This string defines the characters that are automatically considered separators in front of
      * optional placeholders (with default and no static text following). Such a single separator
      * can be left out together with the optional placeholder from matching and generating URLs.
      */
-    const SEPARATORS = '/,;.:-_~+*=@|';
+    public const SEPARATORS = '/,;.:-_~+*=@|';
 
     /**
      * The maximum supported length of a PCRE subpattern name
@@ -34,12 +37,34 @@ class RouteCompiler implements RouteCompilerInterface
      *
      * @internal
      */
-    const VARIABLE_MAXIMUM_LENGTH = 32;
+    public const VARIABLE_MAXIMUM_LENGTH = 32;
+
+    /**
+     * The controllers that redirect, and the defaults that can hold the target of the redirection for each of them.
+     *
+     * __invoke() redirects to the "route" default when it is set, to the "path" default otherwise.
+     */
+    private const REDIRECT_TARGETS = [
+        'Symfony\Bundle\FrameworkBundle\Controller\RedirectController' => ['route', 'path'],
+        'Symfony\Bundle\FrameworkBundle\Controller\RedirectController::__invoke' => ['route', 'path'],
+        'Symfony\Bundle\FrameworkBundle\Controller\RedirectController::urlRedirectAction' => ['path'],
+        'Symfony\Bundle\FrameworkBundle\Controller\RedirectController::redirectAction' => ['route'],
+        'Symfony\Component\Routing\Controller\RedirectController' => ['route', 'path'],
+        'Symfony\Component\Routing\Controller\RedirectController::__invoke' => ['route', 'path'],
+        'Symfony\Component\Routing\Controller\RedirectController::urlRedirectAction' => ['path'],
+        'Symfony\Component\Routing\Controller\RedirectController::redirectAction' => ['route'],
+    ];
+
+    /**
+     * The request attributes that select the controller and the firewall of the route.
+     */
+    private const RESERVED_ATTRIBUTES = ['_controller', '_firewall_context'];
 
     /**
      * {@inheritdoc}
      *
-     * @throws \InvalidArgumentException if a path variable is named _fragment
+     * @throws \InvalidArgumentException if a path variable is named _fragment, or if a host or path variable is named _controller
+     *                                   or _firewall_context, or like the default that holds the target of a redirection
      * @throws \LogicException           if a variable is referenced more than once
      * @throws \DomainException          if a variable name starts with a digit or if it is too long to be successfully used as
      *                                   a PCRE subpattern
@@ -50,6 +75,7 @@ class RouteCompiler implements RouteCompilerInterface
         $variables = [];
         $hostRegex = null;
         $hostTokens = [];
+        $redirectTarget = self::getRedirectTarget($route);
 
         if ('' !== $host = $route->getHost()) {
             $result = self::compilePattern($route, $host, true);
@@ -57,16 +83,27 @@ class RouteCompiler implements RouteCompilerInterface
             $hostVariables = $result['variables'];
             $variables = $hostVariables;
 
+            foreach ($hostVariables as $hostParam) {
+                // "_controller" and "_firewall_context" select the controller and the firewall of the route; as host parameters they would let the Host header choose them
+                if (\in_array($hostParam, self::RESERVED_ATTRIBUTES, true)) {
+                    throw new \InvalidArgumentException(sprintf('Route host "%s" cannot contain "%s" as a host parameter.', $host, $hostParam));
+                }
+                // a matched parameter replaces the default of the same name; as a host parameter it would let the Host header choose where the route redirects to
+                if ($redirectTarget === $hostParam) {
+                    throw new \InvalidArgumentException(sprintf('Route host "%s" cannot contain "%s" as a host parameter: it would override the target of the redirection.', $host, $hostParam));
+                }
+            }
+
             $hostTokens = $result['tokens'];
             $hostRegex = $result['regex'];
         }
 
         $locale = $route->getDefault('_locale');
-        if (null !== $locale && null !== $route->getDefault('_canonical_route') && preg_quote($locale, self::REGEX_DELIMITER) === $route->getRequirement('_locale')) {
+        if (null !== $locale && null !== $route->getDefault('_canonical_route') && preg_quote($locale) === $route->getRequirement('_locale')) {
             $requirements = $route->getRequirements();
             unset($requirements['_locale']);
             $route->setRequirements($requirements);
-            $route->setPath(str_replace('{_locale}', $locale, $route->getPath()));
+            $route->setPath(str_replace(['{_locale}', '{!_locale}'], $locale, $route->getPath()));
         }
 
         $path = $route->getPath();
@@ -78,8 +115,13 @@ class RouteCompiler implements RouteCompilerInterface
         $pathVariables = $result['variables'];
 
         foreach ($pathVariables as $pathParam) {
-            if ('_fragment' === $pathParam) {
-                throw new \InvalidArgumentException(sprintf('Route pattern "%s" cannot contain "_fragment" as a path parameter.', $route->getPath()));
+            // "_controller" and "_firewall_context" select the controller and the firewall of the route; as path parameters they would let the URL choose them
+            if ('_fragment' === $pathParam || \in_array($pathParam, self::RESERVED_ATTRIBUTES, true)) {
+                throw new \InvalidArgumentException(sprintf('Route pattern "%s" cannot contain "%s" as a path parameter.', $route->getPath(), $pathParam));
+            }
+            // a matched parameter replaces the default of the same name; as a path parameter it would let the URL choose where the route redirects to
+            if ($redirectTarget === $pathParam) {
+                throw new \InvalidArgumentException(sprintf('Route pattern "%s" cannot contain "%s" as a path parameter: it would override the target of the redirection.', $route->getPath(), $pathParam));
             }
         }
 
@@ -98,6 +140,30 @@ class RouteCompiler implements RouteCompilerInterface
             $hostVariables,
             array_unique($variables)
         );
+    }
+
+    /**
+     * Returns the name of the default that holds the target of the redirection of the route, if it redirects.
+     */
+    private static function getRedirectTarget(Route $route): ?string
+    {
+        $controller = $route->getDefault('_controller');
+
+        if (\is_array($controller) && \is_string($controller[0] ?? null) && \is_string($controller[1] ?? null)) {
+            $controller = $controller[0].'::'.$controller[1];
+        }
+
+        if (!\is_string($controller)) {
+            return null;
+        }
+
+        foreach (self::REDIRECT_TARGETS[ltrim($controller, '\\')] ?? [] as $target) {
+            if (null !== $route->getDefault($target)) {
+                return $target;
+            }
+        }
+
+        return null;
     }
 
     private static function compilePattern(Route $route, string $pattern, bool $isHost): array
@@ -119,7 +185,7 @@ class RouteCompiler implements RouteCompilerInterface
 
         // Match all variables enclosed in "{}" and iterate over them. But we only want to match the innermost variable
         // in case of nested "{}", e.g. {foo{bar}}. This in ensured because \w does not match "{" or "}" itself.
-        preg_match_all('#\{(!)?(\w+)\}#', $pattern, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
+        preg_match_all('#\{(!)?(\w+)\}#', $pattern, $matches, \PREG_OFFSET_CAPTURE | \PREG_SET_ORDER);
         foreach ($matches as $match) {
             $important = $match[1][1] >= 0;
             $varName = $match[2][0];
@@ -135,7 +201,7 @@ class RouteCompiler implements RouteCompilerInterface
             } else {
                 $precedingChar = substr($precedingText, -1);
             }
-            $isSeparator = '' !== $precedingChar && false !== strpos(static::SEPARATORS, $precedingChar);
+            $isSeparator = '' !== $precedingChar && str_contains(static::SEPARATORS, $precedingChar);
 
             // A PCRE subpattern name must start with a non-digit. Also a PHP variable cannot start with a digit so the
             // variable would not be usable as a Controller action argument.
@@ -152,7 +218,7 @@ class RouteCompiler implements RouteCompilerInterface
 
             if ($isSeparator && $precedingText !== $precedingChar) {
                 $tokens[] = ['text', substr($precedingText, 0, -\strlen($precedingChar))];
-            } elseif (!$isSeparator && \strlen($precedingText) > 0) {
+            } elseif (!$isSeparator && '' !== $precedingText) {
                 $tokens[] = ['text', $precedingText];
             }
 
@@ -169,8 +235,8 @@ class RouteCompiler implements RouteCompilerInterface
                 $nextSeparator = self::findNextSeparator($followingPattern, $useUtf8);
                 $regexp = sprintf(
                     '[^%s%s]+',
-                    preg_quote($defaultSeparator, self::REGEX_DELIMITER),
-                    $defaultSeparator !== $nextSeparator && '' !== $nextSeparator ? preg_quote($nextSeparator, self::REGEX_DELIMITER) : ''
+                    preg_quote($defaultSeparator),
+                    $defaultSeparator !== $nextSeparator && '' !== $nextSeparator ? preg_quote($nextSeparator) : ''
                 );
                 if (('' !== $nextSeparator && !preg_match('#^\{\w+\}#', $followingPattern)) || '' === $followingPattern) {
                     // When we have a separator, which is disallowed for the variable, we can optimize the regex with a possessive
@@ -207,7 +273,7 @@ class RouteCompiler implements RouteCompilerInterface
         }
 
         // find the first optional token
-        $firstOptional = PHP_INT_MAX;
+        $firstOptional = \PHP_INT_MAX;
         if (!$isHost) {
             for ($i = \count($tokens) - 1; $i >= 0; --$i) {
                 $token = $tokens[$i];
@@ -225,7 +291,7 @@ class RouteCompiler implements RouteCompilerInterface
         for ($i = 0, $nbToken = \count($tokens); $i < $nbToken; ++$i) {
             $regexp .= self::computeRegexp($tokens, $i, $firstOptional);
         }
-        $regexp = self::REGEX_DELIMITER.'^'.$regexp.'$'.self::REGEX_DELIMITER.'sD'.($isHost ? 'i' : '');
+        $regexp = '{^'.$regexp.'$}sD'.($isHost ? 'i' : '');
 
         // enable Utf8 matching if really required
         if ($needsUtf8) {
@@ -280,7 +346,7 @@ class RouteCompiler implements RouteCompilerInterface
             preg_match('/^./u', $pattern, $pattern);
         }
 
-        return false !== strpos(static::SEPARATORS, $pattern[0]) ? $pattern[0] : '';
+        return str_contains(static::SEPARATORS, $pattern[0]) ? $pattern[0] : '';
     }
 
     /**
@@ -289,22 +355,23 @@ class RouteCompiler implements RouteCompilerInterface
      * @param array $tokens        The route tokens
      * @param int   $index         The index of the current token
      * @param int   $firstOptional The index of the first optional token
-     *
-     * @return string The regexp pattern for a single token
      */
     private static function computeRegexp(array $tokens, int $index, int $firstOptional): string
     {
         $token = $tokens[$index];
         if ('text' === $token[0]) {
             // Text tokens
-            return preg_quote($token[1], self::REGEX_DELIMITER);
+            return preg_quote($token[1]);
         } else {
             // Variable tokens
             if (0 === $index && 0 === $firstOptional) {
-                // When the only token is an optional variable token, the separator is required
-                return sprintf('%s(?P<%s>%s)?', preg_quote($token[1], self::REGEX_DELIMITER), $token[3], $token[2]);
+                // When all the tokens are optional variables, the first separator is required and the
+                // first variable encloses the next ones, which cannot be given while it is left out
+                return 1 === \count($tokens)
+                    ? sprintf('%s(?P<%s>%s)?', preg_quote($token[1]), $token[3], $token[2])
+                    : sprintf('%s(?:(?P<%s>%s)', preg_quote($token[1]), $token[3], $token[2]);
             } else {
-                $regexp = sprintf('%s(?P<%s>%s)', preg_quote($token[1], self::REGEX_DELIMITER), $token[3], $token[2]);
+                $regexp = sprintf('%s(?P<%s>%s)', preg_quote($token[1]), $token[3], $token[2]);
                 if ($index >= $firstOptional) {
                     // Enclose each optional token in a subpattern to make it optional.
                     // "?:" means it is non-capturing, i.e. the portion of the subject string that
@@ -313,7 +380,7 @@ class RouteCompiler implements RouteCompilerInterface
                     $nbTokens = \count($tokens);
                     if ($nbTokens - 1 == $index) {
                         // Close the optional subpatterns
-                        $regexp .= str_repeat(')?', $nbTokens - $firstOptional - (0 === $firstOptional ? 1 : 0));
+                        $regexp .= str_repeat(')?', $nbTokens - $firstOptional);
                     }
                 }
 
@@ -333,6 +400,9 @@ class RouteCompiler implements RouteCompilerInterface
                 continue;
             }
             if ('*' === $regexp[++$i] || '?' === $regexp[$i]) {
+                if (preg_match('/\G\?(?:P?<(?![=!])[^>]++>|\'[^\']++\')/', $regexp, $m, 0, $i)) {
+                    $regexp = substr_replace($regexp, '?:', $i, \strlen($m[0]));
+                }
                 ++$i;
                 continue;
             }
